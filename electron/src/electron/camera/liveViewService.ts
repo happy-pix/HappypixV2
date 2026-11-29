@@ -22,6 +22,8 @@ class LiveViewService {
   private timer: ReturnType<typeof setInterval> | null = null
   private subscribers: Set<WebContents> = new Set()
   private running = false
+  private pollInFlight = false  // synchronous MAID frame reads must never queue at 24 FPS
+  private paused = false        // suspend polling while the shutter is firing
   private frameCount = 0
   private lastFrameHash = ''    // skip identical frames (no-op camera)
 
@@ -71,6 +73,12 @@ class LiveViewService {
     this.subscribers.delete(wc)
   }
 
+  /** Temporarily stop fetching frames so capture commands are not queued behind them. */
+  setPaused(value: boolean): void {
+    this.paused = value
+    if (!value) this.lastFrameHash = ''
+  }
+
   get isRunning(): boolean { return this.running }
   get subscriberCount(): number { return this.subscribers.size }
   get totalFramesSent(): number { return this.frameCount }
@@ -88,11 +96,12 @@ class LiveViewService {
   // ── Private ─────────────────────────────────────────────────────────────
 
   private async _tick(): Promise<void> {
-    if (!this.running || this.subscribers.size === 0) return
+    if (!this.running || this.paused || this.pollInFlight || this.subscribers.size === 0) return
+    this.pollInFlight = true
 
     try {
       const frame = await cameraManager.getLiveViewFrame()
-      if (!frame) return
+      if (!frame || this.paused || !this.running) return
 
       // Skip if identical to last frame (camera paused, mirror lockup, etc.)
       if (frame === this.lastFrameHash) return
@@ -110,6 +119,8 @@ class LiveViewService {
       dead.forEach((wc) => this.subscribers.delete(wc))
     } catch {
       // Transient error — keep running; camera may be mid-capture
+    } finally {
+      this.pollInFlight = false
     }
   }
 }

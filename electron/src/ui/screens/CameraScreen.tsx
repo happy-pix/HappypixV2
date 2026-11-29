@@ -60,6 +60,8 @@ export function CameraScreen({ template, onComplete }: {
   const photosRef       = useRef<CapturedPhoto[]>([])
   const lvUnsubRef      = useRef<(() => void) | null>(null)
   const nikonLvImgRef   = useRef<string | null>(null)   // latest Nikon LV frame
+  const cameraGenerationRef = useRef(0)                // guards StrictMode double effects
+  const previewStartedRef   = useRef(false)            // only the active generation stops LV
 
   const [cameraInfo, setCameraInfo]     = useState<CameraInfo>({ mode: 'disconnected', label: 'Detecting camera…', battery: null })
   const [cameraReady, setCameraReady]   = useState(false)
@@ -68,12 +70,13 @@ export function CameraScreen({ template, onComplete }: {
   const [running, setRunning]           = useState(false)
   const [countdown, setCountdown]       = useState<number | null>(null)
   const [photos, setPhotos]             = useState<CapturedPhoto[]>([])
+  const [retryKey, setRetryKey]         = useState(0)
+  const [useWebcam, setUseWebcam]       = useState(false)
   const totalShots = Math.max(3, Math.min(10, template.layout.slots * 2))
 
   // ── Digital Zoom & Focus controls ─────────────────────────────────────────
   const [zoom, setZoom]                 = useState<number>(1.0)
   const zoomRef                         = useRef<number>(1.0)
-  zoomRef.current = zoom
 
   const [focusPoint, setFocusPoint]     = useState<{ x: number; y: number } | null>(null)
   const [focusStatus, setFocusStatus]   = useState<'focusing' | 'locked' | null>(null)
@@ -104,13 +107,13 @@ export function CameraScreen({ template, onComplete }: {
     img.src = frameDataUrl
   }, [])
 
-  const handleZoomChange = (newZoom: number) => {
-    setZoom(newZoom)
-    zoomRef.current = newZoom
-    if (nikonLvImgRef.current) {
-      drawNikonFrame(nikonLvImgRef.current)
-    }
-  }
+  // Keep the ref outside render (React 19 disallows writing refs while rendering).
+  useEffect(() => {
+    zoomRef.current = zoom
+    if (nikonLvImgRef.current) drawNikonFrame(nikonLvImgRef.current)
+  }, [zoom, drawNikonFrame])
+
+  const handleZoomChange = (newZoom: number) => setZoom(newZoom)
 
   const handleViewfinderClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (running) return
@@ -145,79 +148,128 @@ export function CameraScreen({ template, onComplete }: {
 
   useEffect(() => {
     let active = true
+    const generation = ++cameraGenerationRef.current
+    const isCurrent = () => active && generation === cameraGenerationRef.current
+    let previewStarted = false
+
+    async function startNikonPreview(info: CameraInfo, batteryPct: number | null, model: string | null) {
+      if (!isCurrent() || !window.booth?.nikon) return
+      setCameraInfo(info)
+      setHasLiveStream(false)
+      setCameraReady(true)
+      setError(null)
+      await bridge.reportCamera({
+        connected: true, working: true, provider: 'nikon-sdk', livePreview: false,
+        batteryPct, model, error: null,
+      })
+      if (!isCurrent()) return
+
+      let previewReported = false
+      lvUnsubRef.current?.()
+      lvUnsubRef.current = window.booth.nikon.onLiveViewFrame(({ frameDataUrl }) => {
+        if (!isCurrent()) return
+        drawNikonFrame(frameDataUrl)
+        setHasLiveStream(true)
+        if (!previewReported) {
+          previewReported = true
+          void bridge.reportCamera({
+            connected: true, working: true, provider: 'nikon-sdk', livePreview: true,
+            batteryPct, model, error: null,
+          })
+        }
+      })
+
+      // Start Live View exactly once per mount. React StrictMode runs effects
+      // twice in dev, and a second StartLiveView command makes DSLR bodies such
+      // as the D5600 click their mirror/shutter again with no photo requested.
+      if (previewStartedRef.current) return
+      previewStartedRef.current = true
+      const liveView = await window.booth.nikon.startLiveView()
+        .catch((reason) => ({ ok: false, error: reason instanceof Error ? reason.message : String(reason) }))
+      if (!isCurrent()) return
+      if (liveView?.ok) {
+        previewStarted = true
+      } else {
+        // Without a live preview a DSLR capture is unsafe — disable the
+        // shutter and let the guest/attendant retry after fixing the camera.
+        setCameraReady(false)
+        setError(liveView?.error || 'Nikon connected, but Live View could not start.')
+      }
+    }
 
     async function connect() {
-      // ── 1. Try Nikon SDK ────────────────────────────────────────────────
-      if (window.booth?.nikon) {
+      // ── 1. Nikon SDK is the primary (and sticky) camera source ──────────
+      // Never silently switch to a webcam when a Nikon bridge exists: a failed
+      // Live View or a busy USB port must stay reported against the D5600.
+      if (!useWebcam && window.booth?.nikon) {
         const st = await window.booth.nikon.getStatus().catch(() => null)
+        if (!isCurrent()) return
 
         if (st?.connected && st.provider === 'nikon-sdk') {
           // Camera already connected (hot-start)
-          if (!active) return
-          const info: CameraInfo = {
-            mode:    'nikon',
-            label:   st.model ? `${st.model} (Nikon SDK)` : 'Nikon Camera (SDK)',
-            battery: st.batteryPct,
-          }
-          setCameraInfo(info)
-          setHasLiveStream(false)
-          setCameraReady(true)
-          setError(null)
-          await bridge.reportCamera({ connected: true, working: true, provider: 'nikon-sdk', livePreview: false, batteryPct: st.batteryPct, model: st.model, error: null })
-
-          let previewReported = false
-          lvUnsubRef.current = window.booth.nikon.onLiveViewFrame(({ frameDataUrl }) => {
-            drawNikonFrame(frameDataUrl)
-            setHasLiveStream(true)
-            if (!previewReported) {
-              previewReported = true
-              void bridge.reportCamera({ connected: true, working: true, provider: 'nikon-sdk', livePreview: true, batteryPct: st.batteryPct, model: st.model, error: null })
-            }
-          })
-          const liveView = await window.booth.nikon.startLiveView().catch((reason) => ({ ok: false, error: reason instanceof Error ? reason.message : String(reason) }))
-          if (!liveView?.ok) setError(liveView?.error || 'Nikon connected, but Live View could not start.')
+          await startNikonPreview(
+            {
+              mode: 'nikon',
+              label: st.model ? `${st.model} (Nikon SDK)` : 'Nikon Camera (SDK)',
+              battery: st.batteryPct,
+            },
+            st.batteryPct ?? null,
+            st.model ?? null,
+          )
           return
         }
 
-        // Not connected yet — try connecting
-        const connectResult = await window.booth.nikon.connect().catch(() => null)
-        if (connectResult?.ok && connectResult.connected && active) {
+        // Not connected yet — try connecting once, then stay on this source.
+        const connectResult = await window.booth.nikon.connect().catch((reason) => ({
+          ok: false,
+          connected: false,
+          name: undefined,
+          id: undefined,
+          error: reason instanceof Error ? reason.message : String(reason),
+        }))
+        if (!isCurrent()) return
+        if (connectResult?.ok && connectResult.connected) {
           const newSt = await window.booth.nikon.getStatus().catch(() => null)
-          const info: CameraInfo = {
-            mode:    'nikon',
-            label:   connectResult.name ? `${connectResult.name} (Nikon SDK)` : 'Nikon Camera (SDK)',
-            battery: newSt?.batteryPct ?? null,
-          }
-          setCameraInfo(info)
-          setHasLiveStream(false)
-          setCameraReady(true)
-          setError(null)
-          await bridge.reportCamera({ connected: true, working: true, provider: 'nikon-sdk', livePreview: false, batteryPct: info.battery, model: info.label, error: null })
-
-          let previewReported = false
-          lvUnsubRef.current = window.booth.nikon.onLiveViewFrame(({ frameDataUrl }) => {
-            drawNikonFrame(frameDataUrl)
-            setHasLiveStream(true)
-            if (!previewReported) {
-              previewReported = true
-              void bridge.reportCamera({ connected: true, working: true, provider: 'nikon-sdk', livePreview: true, batteryPct: info.battery, model: info.label, error: null })
-            }
-          })
-          const liveView = await window.booth.nikon.startLiveView().catch((reason) => ({ ok: false, error: reason instanceof Error ? reason.message : String(reason) }))
-          if (!liveView?.ok) setError(liveView?.error || 'Nikon connected, but Live View could not start.')
+          if (!isCurrent()) return
+          await startNikonPreview(
+            {
+              mode: 'nikon',
+              label: connectResult.name ? `${connectResult.name} (Nikon SDK)` : 'Nikon Camera (SDK)',
+              battery: newSt?.batteryPct ?? null,
+            },
+            newSt?.batteryPct ?? null,
+            connectResult.name ?? newSt?.model ?? null,
+          )
           return
         }
+
+        const message = connectResult?.error || st?.error || 'Nikon camera could not be opened.'
+        const model = st?.model || connectResult?.name || null
+        setCameraInfo({ mode: 'nikon', label: model ? `${model} (Nikon SDK)` : 'Nikon Camera (SDK)', battery: null })
+        setHasLiveStream(false)
+        setCameraReady(false)
+        setError(message)
+        await bridge.reportCamera({
+          connected: false,
+          working: false,
+          provider: 'nikon-sdk',
+          livePreview: false,
+          batteryPct: null,
+          model,
+          error: message,
+        })
+        return
       }
 
       // ── 2. Try Canon CCAPI (Wi-Fi) ──────────────────────────────────────
       const ccapi = await bridge.canonProbe().catch(() => null)
-      if (ccapi?.connected && active) {
-        const info: CameraInfo = {
-          mode:    'canon-ccapi',
-          label:   `${ccapi.model || 'Canon EOS'} (Wi-Fi CCAPI)`,
+      if (!isCurrent()) return
+      if (ccapi?.connected) {
+        setCameraInfo({
+          mode: 'canon-ccapi',
+          label: `${ccapi.model || 'Canon EOS'} (Wi-Fi CCAPI)`,
           battery: ccapi.batteryPct,
-        }
-        setCameraInfo(info)
+        })
       }
 
       // ── 3. Try webcam / UVC ─────────────────────────────────────────────
@@ -227,18 +279,19 @@ export function CameraScreen({ template, onComplete }: {
           video: { width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false,
         })
-        if (!active) { stream.getTracks().forEach((t) => t.stop()); return }
+        if (!isCurrent()) { stream.getTracks().forEach((t) => t.stop()); return }
 
         streamRef.current = stream
         if (videoRef.current) {
           videoRef.current.srcObject = stream
           await videoRef.current.play()
         }
+        if (!isCurrent()) return
         const trackLabel = stream.getVideoTracks()[0]?.label || 'Connected camera'
         const isCcapi = ccapi?.connected
         const label = isCcapi ? `${ccapi!.model || 'Canon EOS'} (Wi-Fi CCAPI)` : trackLabel
         const info: CameraInfo = {
-          mode:    isCcapi ? 'canon-ccapi' : 'webcam',
+          mode: isCcapi ? 'canon-ccapi' : 'webcam',
           label,
           battery: ccapi?.batteryPct ?? null,
         }
@@ -248,7 +301,8 @@ export function CameraScreen({ template, onComplete }: {
         setError(null)
         await bridge.reportCamera({ connected: true, working: true, provider: isCcapi ? 'canon-ccapi-wifi' : 'webcam', livePreview: true, batteryPct: info.battery, model: label, error: null })
       } catch (reason) {
-        if (ccapi?.connected && active) {
+        if (!isCurrent()) return
+        if (ccapi?.connected) {
           // CCAPI is connected even without webcam
           setCameraReady(true)
           setError(null)
@@ -267,20 +321,20 @@ export function CameraScreen({ template, onComplete }: {
 
     return () => {
       active = false
+      cameraGenerationRef.current += 1
       if (focusTimerRef.current) {
         window.clearTimeout(focusTimerRef.current)
       }
-      // Cleanup webcam stream
       streamRef.current?.getTracks().forEach((t) => t.stop())
-      // Cleanup Nikon LV subscription
       lvUnsubRef.current?.()
       lvUnsubRef.current = null
-      if (window.booth?.nikon) {
+      if (previewStarted && window.booth?.nikon) {
         void window.booth.nikon.stopLiveView().catch(() => {})
       }
+      previewStartedRef.current = false
       void bridge.reportCamera({ connected: false, working: false, provider: 'none', livePreview: false, batteryPct: null, model: null, error: 'Camera preview closed' })
     }
-  }, [drawNikonFrame])
+  }, [drawNikonFrame, retryKey, useWebcam])
 
   // ── Capture logic ────────────────────────────────────────────────────────
 
@@ -293,13 +347,16 @@ export function CameraScreen({ template, onComplete }: {
         throw new Error('Nikon camera bridge is not available.')
       }
       const result = await window.booth.nikon.capture()
-      if (result.success && result.dataUrl) {
-        const finalDataUrl = zoomRef.current > 1.0
-          ? await cropImageToZoom(result.dataUrl, zoomRef.current)
-          : result.dataUrl
-        return { id, dataUrl: finalDataUrl, capturedAt: new Date().toISOString() }
+      if (!result.success) {
+        throw new Error(result.error || 'Nikon capture failed. Check USB connection and camera card.')
       }
-      throw new Error('Nikon camera capture failed. Please verify camera USB connection and memory card.')
+      if (!result.dataUrl) {
+        throw new Error('The photo was taken but could not be downloaded. Check the USB connection and memory card.')
+      }
+      const finalDataUrl = zoomRef.current > 1.0
+        ? await cropImageToZoom(result.dataUrl, zoomRef.current)
+        : result.dataUrl
+      return { id, dataUrl: finalDataUrl, capturedAt: new Date().toISOString() }
     }
 
     // ── Canon CCAPI shutter ────────────────────────────────────────────────
@@ -329,10 +386,9 @@ export function CameraScreen({ template, onComplete }: {
   const startCapture = async () => {
     if (running || !cameraReady) return
     setRunning(true)
-    setPhotos([])
-    photosRef.current = []
-
-    for (let shot = 0; shot < totalShots; shot += 1) {
+    setError(null)
+    // A failed focus lock must not discard photos already captured in this session.
+    for (let shot = photosRef.current.length; shot < totalShots; shot += 1) {
       for (let value = 3; value >= 1; value -= 1) {
         setCountdown(value)
         sound.countdown()
@@ -444,11 +500,31 @@ export function CameraScreen({ template, onComplete }: {
               <div className="camera-fallback">
                 <Icon name="camera" size={52}/>
                 <span>
-                  {cameraInfo.mode === 'nikon'
-                    ? 'Connecting camera stream…'
-                    : 'Camera Offline'}
+                  {error
+                    ? 'Camera needs attention'
+                    : cameraInfo.mode === 'nikon'
+                      ? 'Connecting camera stream…'
+                      : 'Camera Offline'}
                 </span>
-                <small>Please verify camera power and USB cable</small>
+                <small>{error || 'Please verify camera power and USB cable'}</small>
+                {error && cameraInfo.mode === 'nikon' && (
+                  <div className="camera-fallback-actions">
+                    <button
+                      type="button"
+                      className="camera-retry"
+                      onClick={() => { setUseWebcam(false); setError(null); setRetryKey((key) => key + 1) }}
+                    >
+                      Retry camera
+                    </button>
+                    <button
+                      type="button"
+                      className="camera-retry camera-retry--ghost"
+                      onClick={() => { setUseWebcam(true); setError(null); setRetryKey((key) => key + 1) }}
+                    >
+                      Use webcam instead
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -497,8 +573,8 @@ export function CameraScreen({ template, onComplete }: {
                 disabled={!cameraReady}
               >
                 <span><Icon name="camera" size={27}/></span>
-                <b>Start shooting</b>
-                <small>{totalShots} photos · includes extra choices</small>
+                <b>{photos.length > 0 || error ? `Retry shot ${photos.length + 1}` : 'Start shooting'}</b>
+                <small>{photos.length > 0 ? `${photos.length} saved · ${totalShots - photos.length} remaining` : `${totalShots} photos · includes extra choices`}</small>
               </button>
             )}
           </div>

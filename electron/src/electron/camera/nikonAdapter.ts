@@ -60,6 +60,23 @@ export const NikonCapability = {
 
 export const NKERROR_NO_ERROR = 0
 
+// ── Runtime log ───────────────────────────────────────────────────────────────
+
+/**
+ * Packaged Electron has no terminal, so mirror camera logs into the same
+ * booth-runtime.log file used by main.ts. Failures here must never break the
+ * camera path.
+ */
+function logNikon(...args: unknown[]): void {
+  const line = `[${new Date().toISOString()}] ${args.map((arg) => (typeof arg === 'object' ? JSON.stringify(arg) : String(arg))).join(' ')}\n`
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'booth-runtime.log'), line)
+  } catch {
+    // Logging is best-effort.
+  }
+  console.info(...args)
+}
+
 // ── Internal pending-request tracking ────────────────────────────────────────
 
 interface Pending {
@@ -74,10 +91,14 @@ export class NikonAdapter extends EventEmitter {
   private proc: ChildProcess | null = null
   private pending = new Map<number, Pending>()
   private nextId = 1
+  private starting: Promise<void> | null = null
+  private lastFailure: Error | null = null
   private _ready = false
   private _destroyed = false
   /** Configured on Mac Electron to control a Windows USB host over the LAN. */
   private remoteBaseUrl: string | null = null
+  /** Universal bridge uses MTP/WIA for some bodies and cannot do Nikon Live View. */
+  private usingUniversalBridge = false
   private lineBuffer = ''
   /** Poll interval handle for device-list watching (when no camera connected) */
   private watchTimer: ReturnType<typeof setInterval> | null = null
@@ -86,7 +107,31 @@ export class NikonAdapter extends EventEmitter {
 
   /** Start the bridge process. Resolves when the bridge signals ready. */
   async start(): Promise<void> {
+    if (this.starting) return this.starting
     if (this._ready) return
+    this.lastFailure = null
+    this._destroyed = false
+    this.lineBuffer = ''
+    const operation = this._startBridge()
+    this.starting = operation
+    try {
+      await operation
+    } catch (reason) {
+      const error = this.lastFailure ?? (reason instanceof Error ? reason : new Error(String(reason)))
+      this.lastFailure = error
+      this._ready = false
+      this._stopWatch()
+      const failed = this.proc
+      this.proc = null
+      if (failed && failed.exitCode === null && !failed.killed) failed.kill()
+      logNikon('[NikonAdapter] Startup failed:', error.message)
+      throw error
+    } finally {
+      if (this.starting === operation) this.starting = null
+    }
+  }
+
+  private async _startBridge(): Promise<void> {
 
     if (process.platform !== 'win32') {
       const remoteBase = this._resolveRemoteBaseUrl()
@@ -94,16 +139,18 @@ export class NikonAdapter extends EventEmitter {
         throw new Error('Set HAPPYPIX_NIKON_BRIDGE_HOST or HAPPYPIX_NIKON_BRIDGE_URL to the Windows camera host.')
       }
       this.remoteBaseUrl = remoteBase
+      this.usingUniversalBridge = false
       this._destroyed = false
       this._ready = true
       this._knownDeviceIds.clear()
       this._startWatch()
-      console.info(`[NikonAdapter] Using Windows Nikon camera bridge at ${remoteBase}`)
+      logNikon(`[NikonAdapter] Using Windows Nikon camera bridge at ${remoteBase}`)
       return
     }
 
     this.remoteBaseUrl = null
     const { scriptPath, isUniversal } = this._resolveScript()
+    this.usingUniversalBridge = isUniversal
 
     const sysRoot = process.env.SystemRoot || 'C:\\Windows'
     const ps32 = path.join(sysRoot, 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -120,52 +167,54 @@ export class NikonAdapter extends EventEmitter {
       windowsHide: true,
       env: {
         ...process.env,
-        ...(process.env.HAPPYPIX_NIKON_SDK_DIR || process.env.NIKON_SDK_DIR
-          ? { HAPPYPIX_NIKON_SDK_DIR: process.env.HAPPYPIX_NIKON_SDK_DIR || process.env.NIKON_SDK_DIR }
-          : {}),
+
       },
     })
 
+    const child = this.proc
     this.proc.stdout!.setEncoding('utf8')
-    this.proc.stdout!.on('data', (chunk: string) => this._onData(chunk))
+    this.proc.stdout!.on('data', (chunk: string) => { if (this.proc === child) this._onData(chunk) })
 
     this.proc.stderr!.setEncoding('utf8')
     this.proc.stderr!.on('data', (data: string) => {
       const trimmed = data.trim()
-      if (trimmed) console.error('[NikonAdapter] stderr:', trimmed)
+      if (trimmed) logNikon('[NikonAdapter] stderr:', trimmed)
+    })
+
+    this.proc.stdin!.on('error', (error) => {
+      if (this.proc === child && !this._destroyed) this._bridgeFailure(error)
     })
 
     this.proc.on('error', (err) => {
-      const message = `Unable to launch Nikon PowerShell bridge: ${err.message}`
-      console.error('[NikonAdapter]', message)
-      this._ready = false
-      this._rejectAll(new Error(message))
-      this._stopWatch()
-      this.emit('error', new Error(message))
+      if (this.proc !== child) return
+      this._bridgeFailure(new Error(`Unable to launch Nikon PowerShell bridge: ${err.message}`))
     })
 
-    this.proc.on('exit', (code) => {
-      console.warn(`[NikonAdapter] Bridge exited with code ${code}`)
-      this._ready = false
-      this._rejectAll(new Error(`Nikon bridge exited (code ${code})`))
-      this._stopWatch()
+    this.proc.on('close', (code) => {
+      if (this.proc !== child) return
+      logNikon(`[NikonAdapter] Bridge exited with code ${code}`)
+      const error = this.lastFailure ?? new Error(`Nikon bridge exited before completing requests (code ${code}). See [Type0016] lines in booth-runtime.log.`)
+      this.proc = null
+      this._bridgeFailure(error)
       if (!this._destroyed) this.emit('disconnected', code)
     })
 
-    // Wait for the ready handshake (id=0)
+    // A child that exits before ready must reject now, not after a connect timeout.
     await new Promise<void>((resolve, reject) => {
-      const tid = setTimeout(() => reject(new Error('NikonBridge start timeout (10s)')), 10_000)
-      this.once('ready', () => { clearTimeout(tid); resolve() })
-      this.once('error', (e: Error) => { clearTimeout(tid); reject(e) })
+      const cleanup = () => {
+        clearTimeout(tid)
+        this.off('ready', onReady)
+        this.off('bridge_failure', onFailure)
+      }
+      const onReady = () => { cleanup(); resolve() }
+      const onFailure = (error: Error) => { cleanup(); reject(error) }
+      const tid = setTimeout(() => onFailure(new Error('NikonBridge start timeout (30s). See [Type0016] startup stage in booth-runtime.log.')), 30_000)
+      this.once('ready', onReady)
+      this.once('bridge_failure', onFailure)
     })
 
-    // Initialize SDK and record which native package was actually loaded; this
-    // is especially useful when a camera-specific Nikon SDK is selected by env.
-    const sdk = await this._send<{ sdkDir?: string; sdkVersion?: string; processBits?: number }>('init')
-    console.info(
-      `[NikonAdapter] SDK loaded from ${sdk.sdkDir ?? 'default resources'} ` +
-      `(ControlServiceLayer ${sdk.sdkVersion ?? 'unknown'}, ${sdk.processBits ?? 'unknown'}-bit process)`,
-    )
+    const sdk = await this._send<{ sdkDir?: string; processBits?: number }>('init')
+    logNikon(`[NikonAdapter] SDK loaded from ${sdk.sdkDir} (Type0016 MAIDEntryPoint, ${sdk.processBits}-bit process)`)
     // Establish the baseline before polling. Without it, a camera already
     // present at startup is reported as newly added after the first poll and
     // can trigger a second ConnectDevice call while initial auto-connect runs.
@@ -173,8 +222,9 @@ export class NikonAdapter extends EventEmitter {
       const devices = await this.listDevices()
       this._knownDeviceIds = new Set(devices.filter((d) => d.available).map((d) => d.id))
     } catch (err) {
-      console.debug('[NikonAdapter] Initial device enumeration unavailable:', err)
+      logNikon('[NikonAdapter] Initial device enumeration unavailable:', err)
     }
+    if (this.lastFailure) throw this.lastFailure
     this._startWatch()
   }
 
@@ -215,6 +265,7 @@ export class NikonAdapter extends EventEmitter {
       if (!status.connected) throw new Error('Nikon camera is not connected to the Windows host.')
       return { connected: true, name: String(status.model || 'Nikon camera'), id: deviceId ?? 0 }
     }
+    await this.start()
     return this._send('connect', deviceId === undefined ? undefined : { deviceId })
   }
 
@@ -246,7 +297,25 @@ export class NikonAdapter extends EventEmitter {
       await this._remoteJson('/api/camera/liveview', { method: 'POST' })
       return
     }
-    await this._send('liveview_start')
+
+    // The universal bridge falls back to Windows MTP for bodies such as the
+    // D5600. Its Live View call then throws a NullReference and can even fire
+    // a stray shutter. Refuse it up front with an actionable message.
+    if (this.usingUniversalBridge) {
+      const caps = await this._send<{ haveLiveView?: boolean; isBusy?: boolean }>('capabilities').catch(() => null)
+      if (caps?.haveLiveView === false) {
+        throw new Error('Camera is connected in Windows MTP mode. Turn camera Wi-Fi/Bluetooth off, use a data USB cable with a memory card inserted, close other camera apps, then restart the booth app.')
+      }
+    }
+    try {
+      await this._send('liveview_start')
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (/object reference not set|nullreference/i.test(message)) {
+        throw new Error('Nikon Live View is not available through the Windows MTP driver. Turn camera Wi-Fi/Bluetooth off, use a data USB cable, and restart the booth app.')
+      }
+      throw err
+    }
   }
 
   async stopLiveView(): Promise<void> {
@@ -285,7 +354,16 @@ export class NikonAdapter extends EventEmitter {
       if (!result.success || typeof result.dataUrl !== 'string') return { captured: false, path: null }
       return { captured: true, path: typeof result.path === 'string' ? result.path : null, dataUrl: result.dataUrl, shutterCount: result.shutterCount }
     }
-    const r = await this._send<{ captured: boolean; path: string; status: number; shutterCount?: number }>('capture')
+    let r: { captured: boolean; path: string; status: number; shutterCount?: number }
+    try {
+      r = await this._send<{ captured: boolean; path: string; status: number; shutterCount?: number }>('capture')
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (/MTP device busy/i.test(message)) {
+        throw new Error('Windows MTP has locked the camera. Turn camera Wi-Fi/Bluetooth off, use a data USB cable with a memory card inserted, close other camera apps, then retry.')
+      }
+      throw err
+    }
     if (!r.captured || !r.path) {
       return { captured: false, path: null }
     }
@@ -340,40 +418,12 @@ export class NikonAdapter extends EventEmitter {
   private _resolveScript(): { scriptPath: string; isUniversal: boolean } {
     const appDir = typeof app?.getAppPath === 'function' ? app.getAppPath() : process.cwd()
 
-    // 1. Universal Camera Engine (supports all Nikon D-series D3xxx/D5xxx/D7xxx/D8xx + Canon)
-    const universalCandidates = [
-      app.isPackaged
-        ? path.join(process.resourcesPath, 'resources', 'camera-engine', 'UniversalCameraBridge.ps1')
-        : path.join(appDir, 'resources', 'camera-engine', 'UniversalCameraBridge.ps1'),
-      path.resolve(process.cwd(), 'resources', 'camera-engine', 'UniversalCameraBridge.ps1'),
-      path.resolve(process.cwd(), 'electron', 'resources', 'camera-engine', 'UniversalCameraBridge.ps1'),
-    ]
-
-    for (const cand of universalCandidates) {
-      if (fs.existsSync(cand)) {
-        return { scriptPath: cand, isUniversal: true }
-      }
-    }
-
-    // 2. Fallback to Nikon Remote SDK
-    const fallbackCandidates = [
-      app.isPackaged
-        ? path.join(process.resourcesPath, 'resources', 'nikon', 'NikonBridge.ps1')
-        : path.join(appDir, 'resources', 'nikon', 'NikonBridge.ps1'),
-      path.resolve(process.cwd(), 'resources', 'nikon', 'NikonBridge.ps1'),
-      path.resolve(process.cwd(), 'electron', 'resources', 'nikon', 'NikonBridge.ps1'),
-    ]
-
-    for (const cand of fallbackCandidates) {
-      if (fs.existsSync(cand)) {
-        return { scriptPath: cand, isUniversal: false }
-      }
-    }
-
-    const defaultBase = app.isPackaged
-      ? path.join(process.resourcesPath, 'resources', 'camera-engine')
-      : path.join(appDir, 'resources', 'camera-engine')
-    return { scriptPath: path.join(defaultBase, 'UniversalCameraBridge.ps1'), isUniversal: true }
+    const base = app.isPackaged
+      ? path.join(process.resourcesPath, 'resources', 'nikon')
+      : path.join(appDir, 'resources', 'nikon')
+    const scriptPath = path.join(base, 'NikonBridge.ps1')
+    if (!fs.existsSync(scriptPath)) throw new Error(`Missing bundled Nikon bridge: ${scriptPath}. Restore the app resources; fallback engines are disabled.`)
+    return { scriptPath, isUniversal: false }
   }
 
   private _resolveRemoteBaseUrl(): string | null {
@@ -410,10 +460,21 @@ export class NikonAdapter extends EventEmitter {
     return data as T
   }
 
+  private _bridgeFailure(error: Error): void {
+    this.lastFailure = error
+    this._ready = false
+    this._stopWatch()
+    this._rejectAll(error)
+    logNikon('[NikonAdapter] Bridge failure:', error.message)
+    this.emit('bridge_failure', error)
+    // EventEmitter's special 'error' event throws if nobody subscribes.
+    if (this.listenerCount('error') > 0) this.emit('error', error)
+  }
+
   private _send<T = Record<string, unknown>>(cmd: string, extra?: Record<string, unknown>): Promise<T> {
     return new Promise((resolve, reject) => {
-      if (!this.proc || this.proc.killed) {
-        reject(new Error('NikonBridge not running'))
+      if (!this.proc || this.proc.killed || this.proc.exitCode !== null || !this.proc.stdin?.writable) {
+        reject(this.lastFailure ?? new Error('NikonBridge not running'))
         return
       }
       const id = this.nextId++
@@ -421,7 +482,7 @@ export class NikonAdapter extends EventEmitter {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(`NikonAdapter command "${cmd}" timed out (${id})`))
-      }, cmd === 'init' ? 15_000 : cmd === 'capture' ? 12_000 : 5_000)
+      }, cmd === 'capture' ? 65_000 : cmd === 'autofocus' ? 25_000 : cmd === 'init' ? 15_000 : cmd === 'connect' ? 12_000 : 5_000)
 
       this.pending.set(id, {
         resolve: (data) => resolve(data as T),
@@ -429,7 +490,14 @@ export class NikonAdapter extends EventEmitter {
         timer,
       })
 
-      this.proc!.stdin!.write(msg, 'utf8')
+      this.proc!.stdin!.write(msg, 'utf8', (error) => {
+        if (!error) return
+        const request = this.pending.get(id)
+        if (!request) return
+        clearTimeout(request.timer)
+        this.pending.delete(id)
+        request.reject(error)
+      })
     })
   }
 
@@ -454,13 +522,13 @@ export class NikonAdapter extends EventEmitter {
       // JSON object if one is embedded rather than dropping the command reply.
       const embedded = this._extractJsonObject(line)
       if (!embedded) {
-        console.debug('[NikonAdapter] Nikon SDK diagnostic:', line.slice(0, 240))
+        logNikon('[NikonAdapter] Nikon SDK diagnostic:', line.slice(0, 240))
         return
       }
       try {
         msg = JSON.parse(embedded) as typeof msg
       } catch {
-        console.debug('[NikonAdapter] Unparsed Nikon bridge output:', line.slice(0, 240))
+        logNikon('[NikonAdapter] Unparsed Nikon bridge output:', line.slice(0, 240))
         return
       }
     }
@@ -471,7 +539,7 @@ export class NikonAdapter extends EventEmitter {
         this._ready = true
         this.emit('ready')
       } else {
-        this.emit('error', new Error(msg.error ?? 'Bridge init error'))
+        this._bridgeFailure(new Error(msg.error ?? 'Bridge init error'))
       }
       return
     }
@@ -541,13 +609,13 @@ export class NikonAdapter extends EventEmitter {
       for (const id of currentIds) {
         if (!this._knownDeviceIds.has(id)) {
           const dev = devices.find((d) => d.id === id)
-          console.log(`[NikonAdapter] Camera added: ${dev?.name} (id=${id})`)
+          logNikon(`[NikonAdapter] Camera added: ${dev?.name} (id=${id})`)
           this.emit('camera_added', dev)
         }
       }
       for (const id of this._knownDeviceIds) {
         if (!currentIds.has(id)) {
-          console.log(`[NikonAdapter] Camera removed (id=${id})`)
+          logNikon(`[NikonAdapter] Camera removed (id=${id})`)
           this.emit('camera_removed', id)
         }
       }
