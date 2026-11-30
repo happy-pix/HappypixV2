@@ -10,27 +10,48 @@ function wait(milliseconds: number) {
 }
 
 /**
- * Crops a high-resolution captured JPEG data URL from its center by the given
- * zoom factor, maintaining maximum optical detail on modern 24MP+ camera sensors.
+ * Processes, center-crops (for digital zoom), and optimizes captured photo:
+ * - Crops from center if zoom > 1.0.
+ * - Downscales large raw camera sensor frames (e.g. 24MP 6000x4000) to max 2560px.
+ * - Encodes as high-quality JPEG (0.85), dropping file size from 12MB+ to ~1.2MB-1.5MB
+ *   without any perceptible loss on prints or high-DPI screens.
  */
-async function cropImageToZoom(dataUrl: string, zoom: number): Promise<string> {
-  if (zoom <= 1.0) return dataUrl
+async function processCapturedImage(
+  dataUrl: string,
+  zoom = 1.0,
+  maxDimension = 2560,
+  quality = 0.85,
+): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image()
     img.onload = () => {
-      const canvas = document.createElement('canvas')
-      const sw = img.naturalWidth / zoom
-      const sh = img.naturalHeight / zoom
+      const z = Math.max(1.0, zoom)
+      const sw = img.naturalWidth / z
+      const sh = img.naturalHeight / z
       const sx = (img.naturalWidth - sw) / 2
       const sy = (img.naturalHeight - sh) / 2
-      canvas.width = Math.round(sw)
-      canvas.height = Math.round(sh)
+
+      let targetW = sw
+      let targetH = sh
+      if (targetW > maxDimension || targetH > maxDimension) {
+        if (targetW > targetH) {
+          targetH = Math.round((targetH * maxDimension) / targetW)
+          targetW = maxDimension
+        } else {
+          targetW = Math.round((targetW * maxDimension) / targetH)
+          targetH = maxDimension
+        }
+      }
+
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(targetW)
+      canvas.height = Math.round(targetH)
       const ctx = canvas.getContext('2d')
       if (ctx) {
         ctx.imageSmoothingEnabled = true
         ctx.imageSmoothingQuality = 'high'
         ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
-        resolve(canvas.toDataURL('image/jpeg', 0.95))
+        resolve(canvas.toDataURL('image/jpeg', quality))
       } else {
         resolve(dataUrl)
       }
@@ -353,9 +374,7 @@ export function CameraScreen({ template, onComplete }: {
       if (!result.dataUrl) {
         throw new Error('The photo was taken but could not be downloaded. Check the USB connection and memory card.')
       }
-      const finalDataUrl = zoomRef.current > 1.0
-        ? await cropImageToZoom(result.dataUrl, zoomRef.current)
-        : result.dataUrl
+      const finalDataUrl = await processCapturedImage(result.dataUrl, zoomRef.current)
       return { id, dataUrl: finalDataUrl, capturedAt: new Date().toISOString() }
     }
 
@@ -377,9 +396,7 @@ export function CameraScreen({ template, onComplete }: {
     }
 
     if (!dataUrl) throw new Error('Camera capture returned no image. Please verify camera connection.')
-    const finalDataUrl = zoomRef.current > 1.0
-      ? await cropImageToZoom(dataUrl, zoomRef.current)
-      : dataUrl
+    const finalDataUrl = await processCapturedImage(dataUrl, zoomRef.current)
     return { id, dataUrl: finalDataUrl, capturedAt: new Date().toISOString() }
   }, [cameraInfo.mode])
 

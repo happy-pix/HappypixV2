@@ -160,9 +160,9 @@ app.use((req, res, next) => {
   next();
 });
 
-// Capture rawBody buffer for payment webhook HMAC verification (50mb limit for high-res photo payloads)
+// Capture rawBody buffer for payment webhook HMAC verification (75mb limit for high-res photo payloads)
 app.use(express.json({
-  limit: '50mb',
+  limit: '75mb',
   verify: (req, res, buf) => {
     req.rawBody = buf;
   },
@@ -362,7 +362,7 @@ const ALLOWED_EXTENSIONS = /\.(png|jpe?g|webp)$/i;
 
 const upload = multer({ 
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB limit
   fileFilter: (req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.has(file.mimetype) || !ALLOWED_EXTENSIONS.test(file.originalname)) {
       return cb(new Error('Invalid file type. Only JPEG, PNG, and WebP images are allowed.'));

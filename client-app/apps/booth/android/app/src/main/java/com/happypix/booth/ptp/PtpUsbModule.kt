@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.hardware.usb.*
 import android.os.Build
@@ -150,18 +151,63 @@ class PtpUsbModule(private val reactContext: ReactApplicationContext) :
                     val objData = getPtpObject(latestHandle)
                     if (objData != null && objData.isNotEmpty()) {
                         val file = File(reactContext.cacheDir, "nikon_capture_${System.currentTimeMillis()}.jpg")
-                        FileOutputStream(file).use { it.write(objData) }
 
+                        // Optimize raw 11-14MB camera capture to prevent OOM and upload timeouts
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(objData, 0, objData.size, bounds)
+                        val origW = bounds.outWidth
+                        val origH = bounds.outHeight
 
-                        val b64 = Base64.encodeToString(objData, Base64.NO_WRAP)
+                        var outWidth = if (origW > 0) origW else 1920
+                        var outHeight = if (origH > 0) origH else 1080
+                        var finalBytes = objData
+
+                        try {
+                            val maxDim = 2560
+                            var sampleSize = 1
+                            while ((origW / sampleSize) > maxDim * 1.5 || (origH / sampleSize) > maxDim * 1.5) {
+                                sampleSize *= 2
+                            }
+
+                            val decodeOptions = BitmapFactory.Options().apply {
+                                inSampleSize = sampleSize
+                            }
+                            val decoded = BitmapFactory.decodeByteArray(objData, 0, objData.size, decodeOptions)
+                            if (decoded != null) {
+                                val curW = decoded.width
+                                val curH = decoded.height
+                                val scaledBitmap = if (Math.max(curW, curH) > maxDim) {
+                                    val scale = maxDim.toFloat() / Math.max(curW, curH)
+                                    val targetW = Math.round(curW * scale)
+                                    val targetH = Math.round(curH * scale)
+                                    val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                                    if (scaled != decoded) decoded.recycle()
+                                    scaled
+                                } else {
+                                    decoded
+                                }
+
+                                outWidth = scaledBitmap.width
+                                outHeight = scaledBitmap.height
+
+                                val baos = ByteArrayOutputStream()
+                                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                                scaledBitmap.recycle()
+                                finalBytes = baos.toByteArray()
+                            }
+                        } catch (e: Throwable) {
+                            // If compression fails due to memory, fallback to raw bytes
+                        }
+
+                        FileOutputStream(file).use { it.write(finalBytes) }
+
+                        val b64 = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
                         val map = Arguments.createMap().apply {
                             putString("id", "nikon-ptp-${System.currentTimeMillis()}")
                             putString("uri", "file://${file.absolutePath}")
                             putString("dataUrl", "data:image/jpeg;base64,$b64")
-                            putInt("width", if (bounds.outWidth > 0) bounds.outWidth else 1920)
-                            putInt("height", if (bounds.outHeight > 0) bounds.outHeight else 1080)
+                            putInt("width", outWidth)
+                            putInt("height", outHeight)
                             putString("capturedAt", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).format(java.util.Date()))
                         }
                         promise.resolve(map)

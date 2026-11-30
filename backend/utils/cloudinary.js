@@ -33,6 +33,7 @@ export const uploadToCloudinary = async ({
   folder = 'happypix/uploads',
   originalname = 'file',
   publicId = null,
+  transformation = [{ quality: 'auto:good', fetch_format: 'auto' }],
 }) => {
   const ext = (originalname.split('.').pop() || 'bin').toLowerCase();
   const randomFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
@@ -44,6 +45,9 @@ export const uploadToCloudinary = async ({
         folder: cleanFolder,
         resource_type: 'auto',
       };
+      if (transformation) {
+        uploadOptions.transformation = transformation;
+      }
       if (publicId) {
         uploadOptions.public_id = String(publicId).replace(/\.[^/.]+$/, '');
         uploadOptions.overwrite = true;
@@ -138,10 +142,10 @@ export const s3KeyFromUrl = (url) => {
   }
 };
 
-// ─── Multer instance (memory storage, 10 MB limit) ────────────
+// ─── Multer instance (memory storage, 25 MB limit) ────────────
 export const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) {
       cb(null, true);
