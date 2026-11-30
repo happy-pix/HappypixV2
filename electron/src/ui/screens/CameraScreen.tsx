@@ -23,40 +23,69 @@ async function processCapturedImage(
   quality = 0.85,
 ): Promise<string> {
   return new Promise((resolve) => {
+    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+      return resolve(dataUrl)
+    }
+
+    // When zoom is 1.0 (default), pass through immediately so the live session
+    // runs at maximum speed with zero processing delay between shots.
+    // Server-side Sharp handles the final optimization before Cloudinary upload.
+    if (zoom <= 1.0) {
+      return resolve(dataUrl)
+    }
+
+    // Safety timeout: Never hang camera capture loop if image decoding stalls
+    const timeout = setTimeout(() => {
+      resolve(dataUrl)
+    }, 4000)
+
     const img = new Image()
     img.onload = () => {
-      const z = Math.max(1.0, zoom)
-      const sw = img.naturalWidth / z
-      const sh = img.naturalHeight / z
-      const sx = (img.naturalWidth - sw) / 2
-      const sy = (img.naturalHeight - sh) / 2
+      clearTimeout(timeout)
+      try {
+        const z = Math.max(1.0, zoom)
+        const sw = img.naturalWidth / z
+        const sh = img.naturalHeight / z
+        const sx = (img.naturalWidth - sw) / 2
+        const sy = (img.naturalHeight - sh) / 2
 
-      let targetW = sw
-      let targetH = sh
-      if (targetW > maxDimension || targetH > maxDimension) {
-        if (targetW > targetH) {
-          targetH = Math.round((targetH * maxDimension) / targetW)
-          targetW = maxDimension
-        } else {
-          targetW = Math.round((targetW * maxDimension) / targetH)
-          targetH = maxDimension
+        let targetW = sw
+        let targetH = sh
+        if (targetW > maxDimension || targetH > maxDimension) {
+          if (targetW > targetH) {
+            targetH = Math.round((targetH * maxDimension) / targetW)
+            targetW = maxDimension
+          } else {
+            targetW = Math.round((targetW * maxDimension) / targetH)
+            targetH = maxDimension
+          }
         }
-      }
 
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(targetW)
-      canvas.height = Math.round(targetH)
-      const ctx = canvas.getContext('2d')
-      if (ctx) {
-        ctx.imageSmoothingEnabled = true
-        ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
-        resolve(canvas.toDataURL('image/jpeg', quality))
-      } else {
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(targetW)
+        canvas.height = Math.round(targetH)
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true
+          ctx.imageSmoothingQuality = 'high'
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+          let result = canvas.toDataURL('image/jpeg', quality)
+          if (result.length > 3.5 * 1024 * 1024) {
+            result = canvas.toDataURL('image/jpeg', 0.75)
+          }
+          resolve(result)
+        } else {
+          resolve(dataUrl)
+        }
+      } catch (err) {
+        console.warn('processCapturedImage error, falling back to original:', err)
         resolve(dataUrl)
       }
     }
-    img.onerror = () => resolve(dataUrl)
+    img.onerror = () => {
+      clearTimeout(timeout)
+      resolve(dataUrl)
+    }
     img.src = dataUrl
   })
 }

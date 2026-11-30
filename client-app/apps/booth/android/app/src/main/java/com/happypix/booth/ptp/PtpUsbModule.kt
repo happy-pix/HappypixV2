@@ -165,21 +165,31 @@ class PtpUsbModule(private val reactContext: ReactApplicationContext) :
                         try {
                             val maxDim = 2560
                             var sampleSize = 1
-                            while ((origW / sampleSize) > maxDim * 1.5 || (origH / sampleSize) > maxDim * 1.5) {
+                            while ((origW / sampleSize) > maxDim || (origH / sampleSize) > maxDim) {
                                 sampleSize *= 2
                             }
+                            if (sampleSize < 1) sampleSize = 1
 
                             val decodeOptions = BitmapFactory.Options().apply {
                                 inSampleSize = sampleSize
+                                inPreferredConfig = Bitmap.Config.RGB_565
                             }
-                            val decoded = BitmapFactory.decodeByteArray(objData, 0, objData.size, decodeOptions)
+                            var decoded = BitmapFactory.decodeByteArray(objData, 0, objData.size, decodeOptions)
+                            if (decoded == null && sampleSize < 8) {
+                                val fallbackOptions = BitmapFactory.Options().apply {
+                                    inSampleSize = sampleSize * 2
+                                    inPreferredConfig = Bitmap.Config.RGB_565
+                                }
+                                decoded = BitmapFactory.decodeByteArray(objData, 0, objData.size, fallbackOptions)
+                            }
+
                             if (decoded != null) {
                                 val curW = decoded.width
                                 val curH = decoded.height
                                 val scaledBitmap = if (Math.max(curW, curH) > maxDim) {
                                     val scale = maxDim.toFloat() / Math.max(curW, curH)
-                                    val targetW = Math.round(curW * scale)
-                                    val targetH = Math.round(curH * scale)
+                                    val targetW = Math.max(1, Math.round(curW * scale))
+                                    val targetH = Math.max(1, Math.round(curH * scale))
                                     val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
                                     if (scaled != decoded) decoded.recycle()
                                     scaled
@@ -193,19 +203,28 @@ class PtpUsbModule(private val reactContext: ReactApplicationContext) :
                                 val baos = ByteArrayOutputStream()
                                 scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
                                 scaledBitmap.recycle()
-                                finalBytes = baos.toByteArray()
+                                val compressed = baos.toByteArray()
+                                if (compressed.isNotEmpty()) {
+                                    finalBytes = compressed
+                                }
                             }
                         } catch (e: Throwable) {
-                            // If compression fails due to memory, fallback to raw bytes
+                            // Memory fallback safety
                         }
 
                         FileOutputStream(file).use { it.write(finalBytes) }
 
-                        val b64 = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
+                        val dataUrlString = if (finalBytes.size <= 4 * 1024 * 1024) {
+                            val b64 = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
+                            "data:image/jpeg;base64,$b64"
+                        } else {
+                            "file://${file.absolutePath}"
+                        }
+
                         val map = Arguments.createMap().apply {
                             putString("id", "nikon-ptp-${System.currentTimeMillis()}")
                             putString("uri", "file://${file.absolutePath}")
-                            putString("dataUrl", "data:image/jpeg;base64,$b64")
+                            putString("dataUrl", dataUrlString)
                             putInt("width", outWidth)
                             putInt("height", outHeight)
                             putString("capturedAt", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).format(java.util.Date()))

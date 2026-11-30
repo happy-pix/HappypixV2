@@ -3,6 +3,7 @@ import multer from 'multer';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
+import sharp from 'sharp';
 
 dotenv.config();
 
@@ -39,6 +40,25 @@ export const uploadToCloudinary = async ({
   const randomFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
   const cleanFolder = String(folder || 'happypix/uploads').replace(/^\/+|\/+$/g, '');
 
+  let uploadBuffer = buffer;
+  let uploadMime = mimetype || 'image/jpeg';
+
+  // Server-side Sharp Optimization right before Cloudinary upload:
+  // Downscales raw camera sensor frames to max 2560px and encodes with MozJPEG (quality 85)
+  // so that Cloudinary receives minimal MBs (under ~1MB) with crystal-clear visual quality.
+  if (uploadBuffer && uploadBuffer.length > 800 * 1024) {
+    try {
+      uploadBuffer = await sharp(uploadBuffer)
+        .rotate()
+        .resize({ width: 2560, height: 2560, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 85, mozjpeg: true, progressive: true, chromaSubsampling: '4:2:0' })
+        .toBuffer();
+      uploadMime = 'image/jpeg';
+    } catch (sharpErr) {
+      console.warn('⚠️ Server-side sharp optimization warning:', sharpErr.message);
+    }
+  }
+
   if (isCloudinaryConfigured()) {
     try {
       const uploadOptions = {
@@ -65,7 +85,7 @@ export const uploadToCloudinary = async ({
             resolve(result);
           }
         );
-        stream.end(buffer);
+        stream.end(uploadBuffer);
       });
 
       return {
@@ -88,15 +108,15 @@ export const uploadToCloudinary = async ({
       fs.mkdirSync(targetDir, { recursive: true });
     }
     const localFilePath = path.join(targetDir, randomFileName);
-    fs.writeFileSync(localFilePath, buffer);
+    fs.writeFileSync(localFilePath, uploadBuffer);
 
-    const baseUrl = process.env.BACKEND_URL || 'http://localhost:5000';
+    const baseUrl = process.env.PUBLIC_BACKEND_URL || process.env.BACKEND_URL || 'http://localhost:5000';
     const localUrl = `${baseUrl}/uploads/${cleanFolder}/${randomFileName}`;
     return { key: `${cleanFolder}/${randomFileName}`, url: localUrl };
   } catch (fsErr) {
     console.error('⚠️ Local disk storage also failed:', fsErr.message);
-    const mime = mimetype || 'image/png';
-    return { key: randomFileName, url: `data:${mime};base64,${buffer.toString('base64')}` };
+    const mime = uploadMime || 'image/jpeg';
+    return { key: randomFileName, url: `data:${mime};base64,${uploadBuffer.toString('base64')}` };
   }
 };
 
