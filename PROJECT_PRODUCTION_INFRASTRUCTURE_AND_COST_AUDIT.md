@@ -82,8 +82,8 @@ HappyPix is a **multi-tenant B2B2C SaaS platform** for commercial photo-booth op
 | [`website-backend/`](file:///c:/HappypixV2/website-backend/package.json) | Public REST API | Node.js ESM, Express 5.2, Mongoose 9.4, Razorpay 2.9 | Public plans, signup OTP, Razorpay checkout/webhooks, guest downloads, leads |
 | [`website/`](file:///c:/HappypixV2/website/package.json) | Public Web App | React 18.3, Vite 5.4, React Router 6, Framer Motion 11 | Marketing site, plan checkout, customer portal, `/download/:id`, `/account/delete` |
 | [`crm/`](file:///c:/HappypixV2/crm/package.json) | Admin & Operator SaaS | React 18.3, Vite 5.4, zero UI libraries | 5-role RBAC console (Platform Owner/Admin/Support + Org Admin/Manager), 21 screens |
-| [`booth-demo/`](file:///c:/HappypixV2/booth-demo/package.json) | Interactive Demo Web App | React 18.3, Vite 5.4, `qrcode.react` | Public browser-based booth walkthrough (`demo.happypix.app`) |
-| [`docs-site/`](file:///c:/HappypixV2/docs-site/package.json) | Documentation Portal | React 18.3, Vite 7.3 | Operator & hardware documentation (`docs.happypix.app`) |
+| [`booth-demo/`](file:///c:/HappypixV2/booth-demo/package.json) | Interactive Demo Web App | React 18.3, Vite 5.4, `qrcode.react` | Public browser-based booth walkthrough (`demo.happypix.com.au`) |
+| [`docs-site/`](file:///c:/HappypixV2/docs-site/package.json) | Documentation Portal | React 18.3, Vite 7.3 | Operator & hardware documentation (`docs.happypix.com.au`) |
 | [`client-app/`](file:///c:/HappypixV2/client-app/package.json) | Mobile Monorepo | pnpm 9, Turborepo 2, React Native 0.86, XState 5, Skia 2.6 | Cross-platform booth app (`apps/booth`) + 7 workspace packages (`api`, `camera-core`, `printer-core`, `kiosk-core`, `state-machine`, `types`, `ui`) for Android & iPadOS |
 | [`electron/`](file:///c:/HappypixV2/electron/package.json) | Desktop Kiosk App | Electron 44.4, React 19.2, Vite 7.3, `electron-builder` 26.15 | Windows/macOS/Linux kiosk app, LAN Print/Camera Bridge (`:9123`), Nikon/Canon/DNP native bridges |
 | [`docs/`](file:///c:/HappypixV2/docs/DEPLOYMENT.md) | Engineering & Biz Docs | Markdown, OpenAPI YAML, Python/Excel models | Deployment runbook, DNS/email guide, maintenance rules, scalability plan, financial workbooks |
@@ -155,18 +155,18 @@ HappyPix is a **multi-tenant B2B2C SaaS platform** for commercial photo-booth op
 
 | App | Variable Name | Purpose | Mandatory? | Current Status (`.env`) |
 |---|---|---|---|---|
-| **`website/`** | `VITE_API_URL` | `website-backend` origin (`https://webapi.happypix.app`) | **Yes** (prod build) | Local dev URL |
-| **`website/`** | `VITE_ACCOUNT_API_URL` | Main `backend` origin for `/api/account/*` deletion (`https://api.happypix.app`) | **Yes** (prod build) | **Missing** from `.env` & `.env.example` |
-| **`website/`** | `VITE_CRM_URL` | CRM redirect after checkout (`https://crm.happypix.app`) | **Yes** | Local dev URL |
+| **`website/`** | `VITE_API_URL` | `website-backend` origin (`https://webapi.happypix.com.au`) | **Yes** (prod build) | Local dev URL |
+| **`website/`** | `VITE_ACCOUNT_API_URL` | Main `backend` origin for `/api/account/*` deletion (`https://api.happypix.com.au`) | **Yes** (prod build) | **Missing** from `.env` & `.env.example` |
+| **`website/`** | `VITE_CRM_URL` | CRM redirect after checkout (`https://crm.happypix.com.au`) | **Yes** | Local dev URL |
 | **`crm/`** | `VITE_MOCK` | `false` for production API; `true` for in-browser mock | **Yes** | Configured (`false`) |
-| **`crm/`** | `VITE_API_URL` | Main `backend` origin (`https://api.happypix.app`) | **Yes** (when `VITE_MOCK=false`) | Local dev URL |
-| **`crm/`** | `VITE_WEBSITE_URL` | Public marketing site (`https://happypix.app`) | **Yes** | Local dev URL |
+| **`crm/`** | `VITE_API_URL` | Main `backend` origin (`https://api.happypix.com.au`) | **Yes** (when `VITE_MOCK=false`) | Local dev URL |
+| **`crm/`** | `VITE_WEBSITE_URL` | Public marketing site (`https://happypix.com.au`) | **Yes** | Local dev URL |
 | **`crm/`** | `VITE_SUPPORT_EMAIL` | Support link (code defaults to `.com`, must be `.com.au`) | **Yes** | Configured |
 | **`crm/`** | `VITE_SESSION_TTL_MIN`, `VITE_MAX_LOGIN_ATTEMPTS`, `VITE_LOG_LEVEL` | Client session hints & console log level | Optional | Configured |
 | **`docs-site/`** | `VITE_DOCS_URL`, `VITE_WEBSITE_URL`, `VITE_CRM_URL`, `VITE_API_URL`, `VITE_LEADS_API_URL` | Links & API targets for field guide | **Yes** (prod build) | **No `.env` file** (only `.env.example`) |
 | **`docs-site/`** | `VITE_IOS_URL`, `VITE_ANDROID_URL`, `VITE_WINDOWS_URL` | Booth installer download links (blank = "coming soon") | Optional | Commented out |
 | **`docs-site/`** | `DOCS_API_TARGET`, `DOCS_LEADS_API_TARGET` | Dev-only Vite proxy targets | Dev only | `.env.example` only |
-| **`electron/`** | `VITE_BOOTH_API_URL` | Main backend base URL (`https://api.happypix.app`) | **Yes** (prod build) | Vercel URL configured |
+| **`electron/`** | `VITE_BOOTH_API_URL` | Main backend base URL (`https://api.happypix.com.au`) | **Yes** (prod build) | Vercel URL configured |
 | **`electron/`** | `HAPPYPIX_PRINTER_NAME`, `HAPPYPIX_PRINT_SERVER_PORT`, `HAPPYPIX_CANON_IP`, `HAPPYPIX_NIKON_BRIDGE_HOST`, `HAPPYPIX_NIKON_BRIDGE_URL` | Local hardware overrides at kiosk runtime | Optional (runtime) | Runtime env only |
 | **`client-app/apps/booth/`** | `BOOTH_API_URL` / `EXPO_PUBLIC_API_URL` | Main backend base URL (`react-native-config` + process env) | **Yes** | Local dev URL |
 | **`client-app/apps/booth/`** | `EXPO_PUBLIC_WEBSITE_URL` | Public website URL for QR code display (`OrderSuccessScreen`) | **Yes** | Vercel URL configured |
@@ -201,7 +201,7 @@ HappyPix is a **multi-tenant B2B2C SaaS platform** for commercial photo-booth op
 
 | # | Service / Provider | Category | Requirement Level | Free Tier Viable for Prod? | Why It Is Needed |
 |---|---|---|---|---|---|
-| 1 | **Cloudflare Registrar (`.app` domain)** | Domain Registration | **Mandatory** | No | Registers/renews `happypix.app` at wholesale cost; required by all 6 apps & HTTPS/HSTS `.app` TLD. |
+| 1 | **Cloudflare Registrar (`.app` domain)** | Domain Registration | **Mandatory** | No | Registers/renews `happypix.com.au` at wholesale cost; required by all 6 apps & HTTPS/HSTS `.app` TLD. |
 | 2 | **VentraIP / AU Registrar (`.com.au`)** | Domain Registration | **Mandatory** | No | Registers/renews `happypix.com.au` used for official support, legal, and `noreply@` email identity. |
 | 3 | **SiteGround (StartUp)** | Email / Webmail Hosting | **Mandatory** *(per current docs)* | No | Hosts IMAP/SMTP mailboxes and `/webmail` for `happypix.com.au` as configured in `docs/DNS_AND_EMAIL.md`. |
 | 4 | **Vercel (Pro)** | App & Serverless Hosting | **Mandatory** | **No** (ToS forbids commercial use) | Hosts `website`, `crm`, `backend`, `website-backend`, `booth-demo`, `docs-site` + runs Vercel Cron jobs. |
@@ -221,7 +221,7 @@ HappyPix is a **multi-tenant B2B2C SaaS platform** for commercial photo-booth op
 | 18 | **Meta WhatsApp Cloud API** | Guest Photo Delivery | **Optional** | ₹0 platform fee + 1,000 free svc msgs | Sends WhatsApp photo-link templates (`happypix_share`) directly via Meta Graph API (INR per msg). |
 | 19 | **Twilio Programmable SMS** | Guest Photo Delivery | **Optional** | No | Sends SMS photo links to guests; expensive in India ($0.0832/SMS) and requires DLT registration. |
 | 20 | **xAI Grok Image API** | AI Image Standby | **Optional** | No | Code exists in `XAIImageProvider.js` (`grok-imagine-image-2.0`), not wired into active generation flow. |
-| 21 | **Cloudflare DNS** | DNS & Edge Security | **Optional (Free)** | **Yes ($0/mo)** | Fast Anycast DNS management, DDoS mitigation, and DNSSEC for `happypix.app`. |
+| 21 | **Cloudflare DNS** | DNS & Edge Security | **Optional (Free)** | **Yes ($0/mo)** | Fast Anycast DNS management, DDoS mitigation, and DNSSEC for `happypix.com.au`. |
 
 > [!NOTE]
 > **Hardware SDKs (`electron/resources/`):** Nikon Remote SDK, Canon EDSDK (`CameraControl.Devices.dll`), and DNP `CyStat64.dll` carry **₹0 software subscription cost**, but require compliance with vendor developer/redistribution agreements (and Sony SDK remains an unintegrated stub). `remove.bg` API is optional and unnecessary because `backend/services/backgroundRemovalService.js` includes a zero-cost local `sharp` background-removal engine.
@@ -291,7 +291,7 @@ All rates verified from official pricing sources on **2026-12-04** (`1 USD = ₹
 
 | Item | Provider | Purpose | Base INR | Incl. ~18% GST/FX | Priority |
 |---|---|---|---:|---:|---|
-| `happypix.app` Domain (Year 1) | Cloudflare Registrar | Primary domain for website, CRM, APIs, docs, demo | ₹1,318 | ₹1,555 | **Critical** |
+| `happypix.com.au` Domain (Year 1) | Cloudflare Registrar | Primary domain for website, CRM, APIs, docs, demo | ₹1,318 | ₹1,555 | **Critical** |
 | `happypix.com.au` Domain (Year 1 Promo) | VentraIP (AU) | Mail & brand domain (`noreply@`, `support@`) | ₹670 *(Std: ₹1,527)* | ₹791 | **Critical** |
 | Google Play Console Account | Google | Publish/manage Android booth APK/AAB (`com.happypix.booth`) | ₹2,321 | ₹2,739 | **High** *(skip if sideloading)* |
 | **Total One-Time Setup** | | | **₹4,309** | **₹5,085** | |
@@ -404,12 +404,12 @@ All rates verified from official pricing sources on **2026-12-04** (`1 USD = ₹
 
 | Application / Service | Repo Path | Hosting Provider | Production Domain / Target | Purpose |
 |---|---|---|---|---|
-| **Public Website** | `website/` | Vercel (Static + Edge CDN) | `happypix.app` & `www.happypix.app` | Marketing, checkout, `/download/:id`, `/account/delete` |
-| **CRM Console** | `crm/` | Vercel (Static + Edge CDN) | `crm.happypix.app` | 5-role SaaS operator & platform owner dashboard |
-| **Main Backend API** | `backend/` | Vercel Serverless (Node 20/22) | `api.happypix.app` | Auth, tenancy, booth API, AI, payments, daily cron |
-| **Website Backend API** | `website-backend/` | Vercel Serverless (Node 20/22) | `webapi.happypix.app` | Public plans, checkout, webhooks, guest downloads, leads |
-| **Interactive Booth Demo** | `booth-demo/` | Vercel (Static) | `demo.happypix.app` | Public interactive booth simulator |
-| **Operator Docs Site** | `docs-site/` | Vercel (Static) | `docs.happypix.app` | Hardware setup & operator field guide |
+| **Public Website** | `website/` | Vercel (Static + Edge CDN) | `happypix.com.au` & `www.happypix.com.au` | Marketing, checkout, `/download/:id`, `/account/delete` |
+| **CRM Console** | `crm/` | Vercel (Static + Edge CDN) | `crm.happypix.com.au` | 5-role SaaS operator & platform owner dashboard |
+| **Main Backend API** | `backend/` | Vercel Serverless (Node 20/22) | `api.happypix.com.au` | Auth, tenancy, booth API, AI, payments, daily cron |
+| **Website Backend API** | `website-backend/` | Vercel Serverless (Node 20/22) | `webapi.happypix.com.au` | Public plans, checkout, webhooks, guest downloads, leads |
+| **Interactive Booth Demo** | `booth-demo/` | Vercel (Static) | `demo.happypix.com.au` | Public interactive booth simulator |
+| **Operator Docs Site** | `docs-site/` | Vercel (Static) | `docs.happypix.com.au` | Hardware setup & operator field guide |
 | **Webmail & Mailboxes** | — | SiteGround | `happypix.com.au` (`/webmail`, MX, IMAP/SMTP) | `hello@`, `support@`, `noreply@`, `info@`, `help@` |
 | **Android Booth App** | `client-app/apps/booth/` | Google Play Console / APK | `com.happypix.booth` | Android 13+ tablet kiosk (USB PTP, CCAPI, IPP, Razorpay) |
 | **iPad Booth App** | `client-app/apps/booth/ios/` | Apple App Store / Ad-Hoc | `com.happypix.booth` | iPadOS 15.1+ kiosk (needs signing & print-bridge test) |
@@ -418,10 +418,10 @@ All rates verified from official pricing sources on **2026-12-04** (`1 USD = ₹
 ### Infrastructure & Communication Rules
 
 - **Shared Database & Storage:** `backend` and `website-backend` **must** share the identical `MONGODB_URI` (Atlas Network Access `0.0.0.0/0` for Vercel serverless egress) and identical `CLOUDINARY_*` credentials.
-- **Critical Domain Separation:** Never attach `happypix.com.au` to Vercel, or `/webmail` breaks immediately. Keep all web/API apps on `*.happypix.app` and mail on `happypix.com.au`.
+- **Critical Domain Separation:** Never attach `happypix.com.au` to Vercel, or `/webmail` breaks immediately. Keep all web/API apps on `*.happypix.com.au` and mail on `happypix.com.au`.
 - **Required Production Env Vars Per Project:**
-  - `website`: `VITE_API_URL=https://webapi.happypix.app`, `VITE_ACCOUNT_API_URL=https://api.happypix.app`, `VITE_CRM_URL=https://crm.happypix.app`
-  - `crm`: `VITE_MOCK=false`, `VITE_API_URL=https://api.happypix.app`, `VITE_WEBSITE_URL=https://happypix.app`, `VITE_SUPPORT_EMAIL=support@happypix.com.au`
+  - `website`: `VITE_API_URL=https://webapi.happypix.com.au`, `VITE_ACCOUNT_API_URL=https://api.happypix.com.au`, `VITE_CRM_URL=https://crm.happypix.com.au`
+  - `crm`: `VITE_MOCK=false`, `VITE_API_URL=https://api.happypix.com.au`, `VITE_WEBSITE_URL=https://happypix.com.au`, `VITE_SUPPORT_EMAIL=support@happypix.com.au`
   - `backend`: All 15+ production secrets including `CRON_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `ALLOWED_ORIGINS`, `SENDGRID_API_KEY` (live), `MONGODB_URI`, `CLOUDINARY_*`, `GROQ_API_KEY`, `TOGETHER_API_KEY`.
   - `website-backend`: `MONGODB_URI`, `RAZORPAY_*`, `RAZORPAY_WEBHOOK_SECRET`, `JWT_SECRET`, `WEBSITE_INTERNAL_SECRET`, `SENDGRID_API_KEY`, `CLOUDINARY_*`, `WEBSITE_PUBLIC_URL`, `CRM_URL`.
 
@@ -445,10 +445,10 @@ All rates verified from official pricing sources on **2026-12-04** (`1 USD = ₹
 | **Critical** | `CRON_SECRET` is **missing** in `backend/.env` | Vercel Cron hits `/api/cron/check-expirations` and gets `401 Unauthorized`; trial expirations and 7-day account deletions never run. | Generate a 32-byte random hex `CRON_SECRET` and set it in Vercel `backend` env vars. |
 | **Critical** | `RAZORPAY_WEBHOOK_SECRET` missing in `backend/.env`; `JWT_SECRET` missing in `website-backend/.env` | Booth payment webhooks fail verification; customer portal logins on `website-backend` fail. | Configure live webhook secrets in both backends and set matching `JWT_SECRET` in `website-backend`. |
 | **Critical** | Plaintext Android keystore passwords committed in [`gradle.properties`](file:///c:/HappypixV2/client-app/apps/booth/android/gradle.properties#L27-L30) | Anyone with repo access can sign malicious updates impersonating `com.happypix.booth`. | Remove credentials from git, inject via CI secrets or local environment, and rotate signing key if exposed externally. |
-| **High** | `crm/`, `docs-site/`, and `booth-demo/` are **missing `vercel.json` SPA rewrites** | Refreshing any deep link (e.g. `crm.happypix.app/events/123`) returns a **404** in production. | Add `vercel.json` with `/((?!api/).*)` → `/index.html` rewrite to all 3 Vite apps before launch. |
+| **High** | `crm/`, `docs-site/`, and `booth-demo/` are **missing `vercel.json` SPA rewrites** | Refreshing any deep link (e.g. `crm.happypix.com.au/events/123`) returns a **404** in production. | Add `vercel.json` with `/((?!api/).*)` → `/index.html` rewrite to all 3 Vite apps before launch. |
 | **High** | Zero error tracking (Sentry) or uptime alerting in code | Silent production failures (500s, failed cron, Cloudinary fallback to ephemeral `/tmp` disk on Vercel) go undetected. | Integrate `@sentry/node` + `@sentry/react` + Better Stack monitors on `/api/health` and `/api/plans`. |
 | **High** | No Windows/macOS code signing in [`electron-builder.json`](file:///c:/HappypixV2/electron/electron-builder.json) | Windows SmartScreen blocks kiosk installers; macOS Gatekeeper blocks unsigned `.dmg`. | Configure Azure Artifact Signing (Windows) and Apple Developer notarization (macOS). |
-| **High** | `VITE_ACCOUNT_API_URL` missing from `website/.env` & `.env.example` | Without it, production relies on hardcoded fallback `https://api.happypix.app` or breaks on staging/custom domains. | Document and explicitly set `VITE_ACCOUNT_API_URL` in Vercel `website` project. |
+| **High** | `VITE_ACCOUNT_API_URL` missing from `website/.env` & `.env.example` | Without it, production relies on hardcoded fallback `https://api.happypix.com.au` or breaks on staging/custom domains. | Document and explicitly set `VITE_ACCOUNT_API_URL` in Vercel `website` project. |
 | **Medium** | `PromptClassifier.js` & `TogetherImageProvider.js` hardcode model names instead of reading `GROQ_MODEL` / `TOGETHER_IMAGE_MODEL` | Changing model env vars in `.env` has no effect without a code edit and redeploy. | Read `process.env.GROQ_MODEL` and `process.env.TOGETHER_IMAGE_MODEL` with current values as defaults. |
 | **Medium** | No CI/CD workflows (`.github/workflows` absent) + `electron` auto-updater targets `happy-pix/happypix-releases` | Manual builds increase release errors; desktop auto-updates will fail until `happy-pix/happypix-releases` repo is created and releases are published. | Add GitHub Actions workflows for tests (`backend`, `website`, `docs-site`, `electron verify`) and release publishing to `happy-pix/happypix-releases`. |
 | **Medium** | Twilio SMS uses US-priced international routing ($0.0832 ≈ ₹7.73/SMS) without Indian DLT template checks | Uncontrolled SMS sharing at events burns ~₹7.73 per guest share and risks DLT blocking in India. | Add per-org SMS quotas or migrate Indian SMS to a DLT-compliant Indian gateway (MSG91/Kaleyra). |
@@ -460,7 +460,7 @@ All rates verified from official pricing sources on **2026-12-04** (`1 USD = ₹
 ## 19. Purchase Priority Checklist
 
 ### Phase A — Buy Immediately Before Production Launch
-- [ ] **1. `happypix.app` Domain** (Cloudflare Registrar — ₹1,318/yr base) + configure DNS records (`@`, `www`, `crm`, `api`, `webapi`, `demo`, `docs`).
+- [ ] **1. `happypix.com.au` Domain** (Cloudflare Registrar — ₹1,318/yr base) + configure DNS records (`@`, `www`, `crm`, `api`, `webapi`, `demo`, `docs`).
 - [ ] **2. `happypix.com.au` Domain + SiteGround StartUp** (VentraIP ~₹670 Yr 1 + SiteGround ₹3,331 Yr 1) + create `hello@`, `support@`, `noreply@` mailboxes.
 - [ ] **3. Vercel Pro Plan** (1 seat minimum — ₹1,857/mo) + deploy all 6 projects with production env vars & `CRON_SECRET`.
 - [ ] **4. MongoDB Atlas** (Minimum: Flex ~₹1,393/mo; Recommended: M10 + backups ₹5,757/mo) + set `0.0.0.0/0` network access.
