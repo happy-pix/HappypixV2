@@ -345,9 +345,9 @@ Detailed walkthrough: the CRM 101 page in the docs site.
 
 | Item | Value |
 |---|---|
-| Single monorepo | `github.com/Krishna-Vineet/local` |
+| Single monorepo | `github.com/happy-pix/HappypixV2` |
 | Default branch | `main` |
-| Active development branch | `arena/097e52ae-local` (this documentation snapshot) |
+| Active development branch | `main` |
 | Package managers | npm (5 apps) + pnpm (client-app workspace) |
 
 ### Environments
