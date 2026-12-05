@@ -244,7 +244,7 @@ class DeliveryService {
         throw new Error('Unsupported delivery method');
     }
 
-    const clientUrl = process.env.CLIENT_URL || 'https://happypix.vercel.app';
+    const clientUrl = process.env.WEBSITE_URL;
     const secureUrl = `${clientUrl}/share/${photoShare.tokenHash}`;
 
     // Attempt actual delivery

@@ -113,7 +113,6 @@ HappyPix is a **multi-tenant B2B2C SaaS platform** for commercial photo-booth op
 | `EMAIL_FROM_ADDRESS` | SendGrid / SiteGround | Verified sender email (`noreply@happypix.com.au`) | **Yes** (when SendGrid active) | Configured | Domain auth |
 | `CRON_SECRET` | Vercel Cron | Authorizes `/api/cron/check-expirations` (fails closed 401) | **Yes** (on Vercel) | **Missing** in `backend/.env` | Vercel Pro |
 | `ALLOWED_ORIGINS` | Internal CORS | Comma-separated allowed browser origins | **Yes** (in prod) | Local dev URLs only | None |
-| `CLIENT_URL` | Internal Routing | CRM base URL for share/email links | **Yes** | Local dev URL | None |
 | `WEBSITE_URL` | Internal Routing | Public website URL for `/download/:id` QR links | **Yes** | Local dev URL | None |
 | `WEBSITE_INTERNAL_SECRET` | Internal S2S Auth | Protects `POST /api/downloads/internal` | Conditional | **Missing** in `backend/.env` | None |
 | `GROQ_API_KEY` | Groq | LLM classification & JSON design for CRM AI templates | **Yes** (for AI templates) | Configured | Usage-based Paid |
@@ -147,7 +146,7 @@ HappyPix is a **multi-tenant B2B2C SaaS platform** for commercial photo-booth op
 | `EMAIL_FROM_ADDRESS` | SendGrid / SiteGround | Verified sender address | **Yes** | Configured | Domain auth |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | Cloudinary | Must match `backend/` for guest photo downloads | **Yes** | Configured | Free / Paid |
 | `WEBSITE_INTERNAL_SECRET` | Internal Auth | Protects `POST /api/internal/downloads` | **Yes** | Configured | None |
-| `WEBSITE_PUBLIC_URL` / `WEBSITE_URL` / `CRM_URL` / `ALLOWED_ORIGINS` | Routing & CORS | Public checkout redirect, download URLs, CORS whitelist | **Yes** | Vercel URLs configured | None |
+| `WEBSITE_URL` / `CRM_URL` / `ALLOWED_ORIGINS` | Routing & CORS | Public checkout redirect, download URLs, CORS whitelist | **Yes** | Vercel URLs configured | None |
 | `JWT_SECRET` | Internal Auth | Customer portal login JWT signing on website backend | **Yes** | **Missing** in `.env` | None |
 | `REQUIRE_EMAIL_VERIFICATION` | Feature Flag | Toggles OTP verification enforcement | Optional | **Not set** | None |
 
@@ -423,7 +422,7 @@ All rates verified from official pricing sources on **2026-12-04** (`1 USD = ₹
   - `website`: `VITE_API_URL=https://webapi.happypix.com.au`, `VITE_ACCOUNT_API_URL=https://api.happypix.com.au`, `VITE_CRM_URL=https://crm.happypix.com.au`
   - `crm`: `VITE_MOCK=false`, `VITE_API_URL=https://api.happypix.com.au`, `VITE_WEBSITE_URL=https://happypix.com.au`, `VITE_SUPPORT_EMAIL=support@happypix.com.au`
   - `backend`: All 15+ production secrets including `CRON_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `ALLOWED_ORIGINS`, `SENDGRID_API_KEY` (live), `MONGODB_URI`, `CLOUDINARY_*`, `GROQ_API_KEY`, `TOGETHER_API_KEY`.
-  - `website-backend`: `MONGODB_URI`, `RAZORPAY_*`, `RAZORPAY_WEBHOOK_SECRET`, `JWT_SECRET`, `WEBSITE_INTERNAL_SECRET`, `SENDGRID_API_KEY`, `CLOUDINARY_*`, `WEBSITE_PUBLIC_URL`, `CRM_URL`.
+  - `website-backend`: `MONGODB_URI`, `RAZORPAY_*`, `RAZORPAY_WEBHOOK_SECRET`, `JWT_SECRET`, `WEBSITE_INTERNAL_SECRET`, `SENDGRID_API_KEY`, `CLOUDINARY_*`, `WEBSITE_URL`, `CRM_URL`.
 
 ---
 

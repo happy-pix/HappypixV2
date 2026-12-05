@@ -64,7 +64,6 @@ does nothing to an existing deployment — redeploy.
 | `RAZORPAY_KEY_ID` / `_KEY_SECRET` | live keys |
 | `SENDGRID_API_KEY` | without it, OTP mail is silently skipped |
 | `EMAIL_FROM_ADDRESS` | `noreply@happypix.com.au` |
-| `CLIENT_URL` | `https://crm.happypix.com.au` |
 | `WEBSITE_URL` | `https://happypix.com.au` |
 | `ALLOWED_ORIGINS` | see above |
 

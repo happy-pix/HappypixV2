@@ -267,8 +267,7 @@ node seed_templates.js
 cd crm
 npm install
 cp .env.example .env
-# Demo data, no backend:            VITE_MOCK=true
-# Real backend:                     VITE_MOCK=false  VITE_API_URL=http://localhost:5000
+# Real backend: VITE_API_URL=http://localhost:5000
 npm run dev
 ```
 
