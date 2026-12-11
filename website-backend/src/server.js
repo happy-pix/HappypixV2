@@ -45,8 +45,8 @@ if (!process.env.RAZORPAY_WEBHOOK_SECRET) {
 const allowedOriginsList = [
   'https://happypix.com.au',
   'https://www.happypix.com.au',
-  'https://happypix.com.au',
-  'https://www.happypix.com.au',
+  'https://crm.happypix.com.au',
+  'https://demo.happypix.com.au',
   'https://happypix.vercel.app',
   'https://happypixcrm.vercel.app',
   'https://happypixdocs.vercel.app',
